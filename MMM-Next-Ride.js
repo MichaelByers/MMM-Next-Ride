@@ -1,5 +1,5 @@
 /* Magic Mirror Module: MMM-Next-Ride
- * Version: 1.0.0
+ * Version: 2.0.0
  *
  * By Michael Byers https://github.com/MichaelByers/
  * MIT Licensed.
@@ -9,9 +9,8 @@ const MINUTE = 60000;
 Module.register('MMM-Next-Ride', {
 
 	defaults: {
-        route:    35245,
-        direction: 'Northbound',
-        branch: 'E',
+        route:    35212, // RTD platform (stop) ID, which also sets the direction
+        branch: '101E', // GTFS route ID
         interval: 300000 // Every 5 mins
     },
     
@@ -41,13 +40,11 @@ Module.register('MMM-Next-Ride', {
 
 
     getRouteData: function(_this) {
-        this.url = 'https://nodejs-prod.rtd-denver.com/api/v2/nextride/stops/' + this.config.route;
-
         // Make the initial request to the helper then set up the timer to perform the updates
         let hour = moment().hour();
 
         if( (hour >= 5) && (hour <=22) ) {
-                _this.sendSocketNotification('GET-NEXT-RIDE', _this.url);
+                _this.sendSocketNotification('GET-NEXT-RIDE', {route: _this.config.route, branch: _this.config.branch});
         }
     },
 
@@ -61,26 +58,10 @@ Module.register('MMM-Next-Ride', {
             wrapper = document.createElement('table');
 	 	    wrapper.className = 'busroute';
 
-            let timeTable = [];
+            // The helper sends upcoming trips already sorted
+            const timeTable = this.route.trips;
             let max = 0;
             const stopName = this.route.name;
-            //fill time table array
-            this.route.branches.map((branch) => {
-				if(branch.directionName === this.config.direction && branch.id === this.config.branch) {
-					branch.upcomingTrips.map((trip) => {
-						let times = {
-							"sTime": trip.scheduledArrivalTime,
-							"pTime": trip.predictedArrivalTime,
-                            "status": trip.tripStopStatus
-						}
-						timeTable.push(times);
-					});
-				}
-            });
-            //sort time table
-            timeTable.sort(function(a,b){
-                return parseFloat(a.sTime) - parseFloat(b.sTime);
-            });
             max = timeTable.length;
             //only show next 3
             if(max > 3) {
@@ -109,8 +90,7 @@ Module.register('MMM-Next-Ride', {
             let row1 = tripTable.insertRow();
             let row2 = tripTable.insertRow();
             for(let i=0; i<max; i++) {
-                let sTime = moment(timeTable[i].sTime).format('hh:mm');
-                let pTime = null;
+                let sTime = moment(timeTable[i].sTime || timeTable[i].pTime).format('hh:mm');
                 let dTimeStr = "On Time";
                 let td1 = row1.insertCell();
                 td1.style.fontSize = "25px";
@@ -122,16 +102,18 @@ Module.register('MMM-Next-Ride', {
                     td1.textContent = timeTable[i].status;
                     td1.style.color = 'red';
                 } else {
-                    if(timeTable[i].pTime){
-                        pTime = moment(timeTable[i].pTime).format('hh:mm');
+                    if(!timeTable[i].sTime) {
+                        // No scheduled time to compare with, so the time shown is the prediction
+                        dTimeStr = "Predicted";
+                    } else if(timeTable[i].pTime){
                         if(Math.abs(timeTable[i].pTime - timeTable[i].sTime) < MINUTE) {
                             dTimeStr = ' On Time'
                             td1.style.color = 'green';
                         } else if(timeTable[i].pTime > timeTable[i].sTime){
-                            dTimeStr = " :"+ calculateDelta(timeTable[i].pTime, timeTable[i].sTime) + " late";
+                            dTimeStr = " :"+ this.calculateDelta(timeTable[i].pTime, timeTable[i].sTime) + " late";
                             td1.style.color = 'red';
                         } else {
-                            dTimeStr = " :"+ calculateDelta(timeTable[i].sTime, timeTable[i].pTime) + " early";
+                            dTimeStr = " :"+ this.calculateDelta(timeTable[i].sTime, timeTable[i].pTime) + " early";
                             td1.style.color = 'green';
                         }
                     }
@@ -161,8 +143,8 @@ Module.register('MMM-Next-Ride', {
     },
 
     socketNotificationReceived: function(notification, payload) {
-        // check to see if the response was for us and used the same url
-        if (notification === 'GOT-NEXT-RIDE' && payload.url === this.url) {
+        // check to see if the response was for us and is for the same stop and route
+        if (notification === 'GOT-NEXT-RIDE' && payload.route === this.config.route && payload.branch === this.config.branch) {
                 // we got some data so set the flag, stash the data to display then request the dom update
                 this.loaded = true;
                 this.route = payload.data;

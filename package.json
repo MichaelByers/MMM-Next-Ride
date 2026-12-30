@@ -1,0 +1,11 @@
+{
+  "name": "mmm-next-ride",
+  "version": "2.0.0",
+  "private": true,
+  "description": "MagicMirror module showing the next three RTD Denver trips at a stop",
+  "license": "MIT",
+  "dependencies": {
+    "gtfs-realtime-bindings": "1.1.1",
+    "yauzl": "^3.2.0"
+  }
+}
